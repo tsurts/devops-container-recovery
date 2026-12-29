@@ -47,6 +47,7 @@ def inspect(service, fmt):
 note = "/notes/" + uuid.uuid4().hex
 payload = {"body":"recovery-test"}
 try:
+    wait_for(lambda: inspect("api", "{{.State.Health.Status}}") == "healthy")
     wait_for(lambda: request("/health")[0] == 200)
     assert request(note, payload)[0] == 200
     start = time.monotonic()
@@ -65,6 +66,9 @@ try:
     assert failed[0] == 503
     metrics["observed_failed_requests"] = 2
     record(f"Outage: {failed}")
+    unhealthy = wait_for(lambda: inspect("api", "{{.State.Health.Status}}") == "unhealthy")
+    metrics["api_unhealthy_seconds_after_stop"] = round(unhealthy-stopped, 3)
+    record("API Docker health: unhealthy")
     snapshot("02-outage")
     started = time.monotonic()
     cmd("start", "db")
@@ -77,6 +81,8 @@ try:
     metrics["manual_api_restart"] = False
     metrics["same_note_after_recovery"] = True
     record(f"After recovery: {request(note)}")
+    wait_for(lambda: inspect("api", "{{.State.Health.Status}}") == "healthy")
+    record("API Docker health: healthy")
     snapshot("03-recovery")
     # Simulate failure of the API process after it has been running.
     try:
@@ -85,6 +91,7 @@ try:
         pass
     wait_for(lambda: int(inspect("api", "{{.RestartCount}}")) > int(initial_restarts))
     wait_for(lambda: request("/health")[0] == 200)
+    wait_for(lambda: inspect("api", "{{.State.Health.Status}}") == "healthy")
     metrics["restart_policy_verified"] = True
     snapshot("04-restart")
 finally:
