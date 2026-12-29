@@ -34,23 +34,21 @@ API პროცესის ავარია ტესტირდება �
   წარუმატებლობისას HTTP 503; პაროლები ლოგში არ იწერება.
 - PUT idempotent-ია იმავე ID-სა და შინაარსზე; SQL პარამეტრიზებულია.
 - DB-ის ხელით start აუცილებელია განზრახ stop-ის შემდეგ. API restart
-  საჭირო არ უნდა იყოს. რეალური შედეგი დაადასტურეთ ტესტით.
+  საჭირო არ უნდა იყოს. ტესტმა დაადასტურა: API-ის ხელით restart არ დასჭირდა.
 
 ## შეზღუდვები
 სასწავლო ერთჰოსტიანი გარემო; არ არის HA, production WSGI,
 ავტომატური failover, TLS ან დატვირთვის ტესტი. Healthcheck ყველა
 შესაძლო აპლიკაციურ მარცხს ვერ ამოიცნობს.
-Docker ტესტი ამ ფაილების მომზადების გარემოში არ ჩატარებულა.
+ტესტი ჩატარდა GitHub Actions-ის იზოლირებულ Ubuntu runner-ზე; ადგილობრივ კომპიუტერზე Docker Engine ვერ გაეშვა.
 
 ## GitHub Actions (Docker-ის ალტერნატიული გაშვება)
-თუ ადგილობრივ კომპიუტერზე Docker Engine არ მუშაობს, ატვირთეთ პროექტის
-ფაილები GitHub-ის ახალი repository-ის root-ში, მათ შორის
-`.github/workflows/recovery.yml`. Workflow ავტომატურად გაეშვება push-ისას.
+GitHub Actions-ის workflow მდებარეობს `.github/workflows/recovery.yml`-ში და ავტომატურად ეშვება push-ისას.
 Actions → Docker recovery test → შესაბამისი run → Artifacts →
 recovery-evidence. ჩამოტვირთეთ ZIP, გახსენით metrics.json და events.txt.
 Job Summary-ში ასევე გამოჩნდება რეალურად გაზომილი მონაცემები.
 Workflow იყენებს დროებით სასწავლო DB კონფიგურაციას, არა production საიდუმლოებებს.
-CI ჯერ რეალურად არ გაშვებულა; შედეგი მიიღება repository-ზე ატვირთვის შემდეგ.
+CI Run #2 წარმატებით დასრულდა: https://github.com/tsurts/devops-container-recovery/actions/runs/52460413799
 
 ## საცავი
 GitHub: https://github.com/tsurts/devops-container-recovery
@@ -60,3 +58,27 @@ GitHub: https://github.com/tsurts/devops-container-recovery
 git clone https://github.com/tsurts/devops-container-recovery.git
 cd devops-container-recovery
 ```
+
+
+## არქიტექტურის სქემა
+```mermaid
+flowchart TD
+  U[HTTP client / test script] -->|localhost:8000| A[Flask API]
+  A -->|appnet, db:5432| D[PostgreSQL 16]
+  D -->|data directory| V[(db_data named volume)]
+```
+
+## ფაქტობრივი გაზომვები — Run #2 (29.12.2026)
+| საზომი | შედეგი |
+|---|---:|
+| ნორმალური GET | 0.007 წმ |
+| DB stop-ის დასრულებიდან პირველი /health 503 | 0.036 წმ |
+| DB stop-იდან API unhealthy | 14.614 წმ |
+| DB start-იდან healthy | 5.425 წმ |
+| DB healthy-დან პირველი წარმატებული GET | 0.008 წმ |
+| სატესტო წარუმატებელი მოთხოვნები | 2 |
+| API-ის ხელით restart | არა |
+| მონაცემის მთლიანობა | იგივე ID და body |
+| პროცესის ავარიის restart policy | დადასტურდა |
+
+ნორმალურ მდგომარეობაში ორივე სერვისი healthy იყო; გათიშვისას DB exited და API unhealthy; აღდგენისას ისევ ორივე healthy. /health-ის სწრაფი ჩავარდნა და Docker unhealthy-ის უფრო გვიანი სტატუსი სხვადასხვა საზომია. შედეგები ერთ ექსპერიმენტს ასახავს. 0.5 წმ polling. DB start შესრულდა ოპერატორის ნაბიჯის სიმულაციით; API-ს კავშირი დამოუკიდებლად აღდგა. 
